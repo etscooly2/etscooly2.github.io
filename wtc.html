@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEADS / FAA Master Tactical Operations Center — September 11, 2001</title>
+    <style>
+        :root {
+            --bg-dark: #020617;
+            --panel-bg: #090d16;
+            --border-color: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-red: #ef4444;
+            --accent-blue: #38bdf8;
+            --accent-green: #10b981;
+            --accent-yellow: #f59e0b;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; }
+        body { background-color: var(--bg-dark); color: var(--text-main); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        header {
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 65px;
+        }
+
+        .header-title h1 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .header-title p { font-size: 0.72rem; color: var(--text-muted); }
+
+        .clock-container { display: flex; align-items: center; gap: 15px; }
+        .time-display {
+            font-family: monospace; font-size: 1.4rem; font-weight: bold; color: var(--accent-green);
+            background: #020617; padding: 4px 14px; border-radius: 4px; border: 1px solid var(--border-color);
+        }
+
+        button {
+            background-color: #1e293b; color: var(--text-main); border: 1px solid #334155;
+            padding: 6px 14px; font-size: 0.78rem; border-radius: 4px; cursor: pointer; transition: 0.2s;
+        }
+        button:hover { background-color: #334155; }
+        button.active { background-color: var(--accent-green); color: #000; font-weight: bold; border-color: var(--accent-green); }
+
+        .workspace { display: grid; grid-template-columns: 1fr 420px; flex-grow: 1; overflow: hidden; }
+
+        .map-viewport { position: relative; background-color: #020617; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        .sidebar {
+            background-color: var(--panel-bg); border-left: 1px solid var(--border-color);
+            padding: 15px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+        }
+
+        .card { background: #060913; border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; }
+        .card-title { font-size: 0.75rem; font-weight: bold; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px; }
+
+        .track-item {
+            padding: 8px; background: #030712; border: 1px solid var(--border-color); border-radius: 4px;
+            margin-bottom: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem;
+        }
+        .track-item:hover { background: #1e293b; }
+        .track-item.selected { border-color: var(--accent-blue); background: #0f172a; }
+
+        .telemetry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.8rem; margin-top: 8px; }
+        .tele-item span { display: block; color: var(--text-muted); font-size: 0.68rem; text-transform: uppercase; }
+        .tele-item strong { font-family: monospace; font-size: 0.88rem; color: var(--text-main); }
+
+        .transcript-box {
+            background: #030712; border: 1px solid var(--accent-yellow); border-radius: 4px;
+            padding: 10px; font-size: 0.75rem; color: var(--accent-yellow); font-family: monospace;
+            max-height: 110px; overflow-y: auto; line-height: 1.4;
+        }
+
+        .defcon-banner {
+            background: rgba(239, 68, 68, 0.1); border: 1px solid var(--accent-red); border-radius: 4px;
+            padding: 8px; font-size: 0.72rem; color: var(--accent-red); font-family: monospace; text-align: center; font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="header-title">
+            <h1>NEADS / FAA Master Tactical Operations Center</h1>
+            <p>September 11, 2001 — High-Fidelity Regional Air Defense Reconstruction</p>
+        </div>
+        <div class="clock-container">
+            <div class="time-display" id="clockDisplay">07:45 EST</div>
+            <button id="btnPlay" onclick="togglePlay()">Play Simulation</button>
+            <button onclick="resetSim()">Reset</button>
+        </div>
+    </header>
+
+    <div class="workspace">
+        <div class="map-viewport">
+            <canvas id="tacticalCanvas"></canvas>
+        </div>
+
+        <div class="sidebar">
+            <div id="statusBanner" class="defcon-banner">
+                NORAD POSTURE: NORMAL PEACETIME STANDBY
+            </div>
+
+            <div class="card">
+                <div class="card-title">Active Sector Tracks & Interceptors</div>
+                <div id="trackList"></div>
+            </div>
+
+            <div class="card">
+                <div class="card-title" id="insTitle">Track Inspector</div>
+                <div style="font-size: 0.78rem; color: var(--text-muted);" id="insSub">Select a track on the tactical scope.</div>
+                <div class="telemetry-grid">
+                    <div class="tele-item"><span>Status</span><strong id="insPhase">---</strong></div>
+                    <div class="tele-item"><span>Altitude</span><strong id="insAlt">0 FT</strong></div>
+                    <div class="tele-item"><span>Speed</span><strong id="insSpd">0 KTS</strong></div>
+                    <div class="tele-item"><span>Heading</span><strong id="insHdg">000°</strong></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Chronological Voice & Command Log</div>
+                <div class="transcript-box" id="transcriptBox">
+                    [07:45 EST] Sector operational standby across Northeast Air Defense Sector (NEADS).
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentMinutes = 465; // 07:45 EST
+        let isPlaying = false;
+        let lastTimestamp = 0;
+        let selectedTrackId = "AAL11";
+        let pulseTimer = 0;
+
+        const geoLandmarks = [
+            { name: "Boston Logan (KBOS)", lat: 42.3656, lon: -71.0096, type: "airport" },
+            { name: "Newark (KEWR)", lat: 40.6895, lon: -74.1745, type: "airport" },
+            { name: "Washington Dulles (KIAD)", lat: 38.9531, lon: -77.4565, type: "airport" },
+            { name: "Otis ANGB", lat: 41.6584, lon: -70.5268, type: "military" },
+            { name: "Langley AFB", lat: 37.0805, lon: -76.3600, type: "military" },
+            { name: "World Trade Center (NYC)", lat: 40.7128, lon: -74.0060, type: "target" },
+            { name: "The Pentagon (DC)", lat: 38.8719, lon: -77.0563, type: "target" },
+            { name: "Shanksville (PA)", lat: 40.0076, lon: -78.9136, type: "target" }
+        ];
+
+        const flightTracks = [
+            {
+                id: "AAL11", callsign: "AAL11", type: "target", label: "American Airlines Flight 11 (B767)", transponderOff: 526.8,
+                route: [
+                    [465, 42.3662, -71.0175, 0, 0, "GATE PUSHBACK"],
+                    [479.4, 42.3620, -71.0085, 0, 160, "TAKEOFF ROLL 4R"],
+                    [482, 42.3800, -70.9800, 2500, 260, "CLIMBING OUT"],
+                    [500, 43.0000, -72.5000, 28000, 460, "CRUISING NW"],
+                    [515, 43.1500, -73.8000, 35000, 480, "LEVEL CRUISE FL350"],
+                    [526.8, 43.1500, -73.8000, 35000, 480, "TRANSPONDER OFF"],
+                    [532, 42.5000, -73.7500, 31000, 490, "TURN SOUTH OVER ALBANY"],
+                    [540, 41.2000, -73.9500, 24000, 510, "DESCENDING HUDSON"],
+                    [546.6, 40.7128, -74.0060, 0, 460, "WTC 1 IMPACT"]
+                ]
+            },
+            {
+                id: "UAL175", callsign: "UAL175", type: "target", label: "United Airlines Flight 175 (B767)", transponderOff: 535,
+                route: [
+                    [475, 42.3675, -71.0155, 0, 0, "GATE PUSHBACK"],
+                    [493.8, 42.3620, -71.0085, 0, 160, "TAKEOFF ROLL 4R"],
+                    [510, 41.9000, -72.0000, 18000, 410, "CLIMBING"],
+                    [531, 41.8000, -72.8000, 31000, 490, "LEVEL CRUISE"],
+                    [535, 41.2000, -74.2000, 31000, 510, "SQUAWK CODE CHANGE"],
+                    [540, 40.9000, -73.9000, 14000, 550, "DIVERTING SOUTHEAST"],
+                    [543.2, 40.7128, -74.0060, 0, 590, "WTC 2 IMPACT"]
+                ]
+            },
+            {
+                id: "AAL77", callsign: "AAL77", type: "target", label: "American Airlines Flight 77 (B757)", transponderOff: 536,
+                route: [
+                    [480, 38.9550, -77.4560, 0, 0, "GATE PUSHBACK"],
+                    [499.8, 38.9480, -77.4450, 0, 155, "TAKEOFF ROLL 30"],
+                    [515, 39.2000, -78.1000, 25000, 470, "CLIMBING WEST"],
+                    [531, 39.5000, -78.5000, 35000, 500, "LEVEL CRUISE"],
+                    [536, 39.1000, -79.0000, 35000, 500, "TRANSPONDER OFF"],
+                    [564, 38.5000, -77.2000, 7000, 440, "PRIMARY TRACK SWEEP"],
+                    [577.8, 38.8719, -77.0563, 0, 530, "PENTAGON IMPACT"]
+                ]
+            },
+            {
+                id: "UAL93", callsign: "UAL93", type: "target", label: "United Airlines Flight 93 (B757)", transponderOff: 581,
+                route: [
+                    [490, 40.6900, -74.1750, 0, 0, "GATE PUSHBACK"],
+                    [505.2, 40.6830, -74.1680, 0, 150, "TAKEOFF ROLL 22R"],
+                    [525, 40.8000, -77.0000, 29000, 480, "CLIMBING WEST"],
+                    [552, 41.2000, -80.5000, 35000, 500, "LEVEL CRUISE"],
+                    [567.6, 40.9000, -80.8000, 34300, 500, "HIJACK TRANSMISSION"],
+                    [581, 40.4000, -79.3000, 18000, 480, "TRANSPONDER OFF"],
+                    [603.2, 40.0076, -78.9136, 0, 560, "SOMERSET COUNTY CRASH"]
+                ]
+            },
+            {
+                id: "OTIS_CAP", callsign: "PANKY 01/02", type: "fighter", label: "Otis F-15 Interceptor Pair", transponderOff: 9999,
+                route: [
+                    [526, 41.6584, -70.5268, 0, 0, "SCRAMBLE ORDERED"],
+                    [532, 41.6584, -70.5268, 3000, 400, "AIRBORNE OTIS"],
+                    [545, 41.3000, -71.8000, 28000, 580, "SUPERSONIC TRANSIT"],
+                    [570, 40.6000, -73.8000, 20000, 450, "NYC COMBAT AIR PATROL"]
+                ]
+            },
+            {
+                id: "LANG_CAP", callsign: "QUIT 25/26", type: "fighter", label: "Langley F-16 Interceptor Pair", transponderOff: 9999,
+                route: [
+                    [564, 37.0805, -76.3600, 0, 0, "SCRAMBLE ORDERED"],
+                    [570, 37.0805, -76.3600, 2500, 380, "AIRBORNE LANGLEY"],
+                    [585, 38.2000, -76.8000, 25000, 540, "PROCEEDING NORTH"],
+                    [600, 38.8000, -77.0000, 18000, 420, "WASHINGTON DC PATROL"]
+                ]
+            }
+        ];
+
+        const audioTranscripts = [
+            { time: 478, text: "[07:58 EST] Boston Center: American 11 is pushing back from Logan Terminal B." },
+            { time: 526, text: "[08:46 EST] Boston Center to NEADS: 'We have a hijacked aircraft heading towards New York City.'" },
+            { time: 532, text: "[08:52 EST] NEADS Command: Otis F-15 interceptors airborne over Massachusetts." },
+            { time: 535, text: "[08:55 EST] NEADS Battle Staff: Second hijacked target confirmed (United 175) descending toward Manhattan." },
+            { time: 545, text: "[09:05 EST] FAA Command Center: Nationwide Ground Stop ordered. All commercial departures halted." },
+            { time: 564, text: "[09:24 EST] NEADS Command: Langley F-16s scrambled to defend Washington D.C." },
+            { time: 581, text: "[09:39 EST] Cleveland Center: United 93 has ceased radio contact and turned south." }
+        ];
+
+        function formatTime(min) {
+            let h = Math.floor(min / 60) % 24;
+            let m = Math.floor(min % 60);
+            return `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')} EST`;
+        }
+
+        window.onload = function() {
+            initCanvas();
+            renderTrackList();
+            updateSim(0);
+        };
+
+        function initCanvas() {
+            const canvas = document.getElementById('tacticalCanvas');
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+            window.addEventListener('resize', () => {
+                canvas.width = canvas.parentElement.clientWidth;
+                canvas.height = canvas.parentElement.clientHeight;
+            });
+
+            canvas.addEventListener('click', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const clickX = e.clientX - rect.left;
+                const clickY = e.clientY - rect.top;
+
+                flightTracks.forEach(t => {
+                    let state = interpolateTrack(t, currentMinutes);
+                    if (state) {
+                        let pt = projectCoords(state.lat, state.lon, canvas.width, canvas.height);
+                        if (Math.hypot(pt.x - clickX, pt.y - clickY) < 25) {
+                            selectedTrackId = t.id;
+                            renderTrackList();
+                        }
+                    }
+                });
+            });
+        }
+
+        function togglePlay() {
+            isPlaying = !isPlaying;
+            const btn = document.getElementById('btnPlay');
+            if (isPlaying) {
+                btn.innerText = "Pause Simulation";
+                btn.classList.add('active');
+                lastTimestamp = performance.now();
+                requestAnimationFrame(step);
+            } else {
+                btn.innerText = "Play Simulation";
+                btn.classList.remove('active');
+            }
+        }
+
+        function resetSim() {
+            isPlaying = false;
+            currentMinutes = 465;
+            document.getElementById('btnPlay').innerText = "Play Simulation";
+            document.getElementById('btnPlay').classList.remove('active');
+            updateSim(0);
+        }
+
+        function step(timestamp) {
+            if (!isPlaying) return;
+            let delta = (timestamp - lastTimestamp) / 1000;
+            lastTimestamp = timestamp;
+
+            currentMinutes += delta * 2;
+            if (currentMinutes >= 615) {
+                currentMinutes = 615;
+                isPlaying = false;
+                document.getElementById('btnPlay').innerText = "Play Simulation";
+                document.getElementById('btnPlay').classList.remove('active');
+            }
+
+            updateSim(delta);
+            requestAnimationFrame(step);
+        }
+
+        function interpolateTrack(track, min) {
+            let route = track.route;
+            if (min <= route[0][0]) return null;
+            if (min >= route[route.length-1][0]) {
+                let last = route[route.length-1];
+                return { lat: last[1], lon: last[2], alt: last[3], spd: last[4], phase: last[5], hdg: 0 };
+            }
+
+            for (let i = 0; i < route.length - 1; i++) {
+                if (min >= route[i][0] && min <= route[i+1][0]) {
+                    let p1 = route[i], p2 = route[i+1];
+                    let f = (min - p1[0]) / (p2[0] - p1[0]);
+                    let lat = p1[1] + (p2[1] - p1[1]) * f;
+                    let lon = p1[2] + (p2[2] - p1[2]) * f;
+                    let alt = p1[3] + (p2[3] - p1[3]) * f;
+                    let spd = p1[4] + (p2[4] - p1[4]) * f;
+
+                    let dLon = p2[2] - p1[2];
+                    let dLat = p2[1] - p1[1];
+                    let hdg = Math.atan2(dLon, dLat) * (180 / Math.PI);
+                    if (hdg < 0) hdg += 360;
+
+                    return { lat, lon, alt, spd, phase: p1[5], hdg };
+                }
+            }
+            return null;
+        }
+
+        function projectCoords(lat, lon, width, height) {
+            let minLat = 36.5, maxLat = 43.5;
+            let minLon = -81.5, maxLon = -69.5;
+            let x = ((lon - minLon) / (maxLon - minLon)) * width;
+            let y = ((maxLat - lat) / (maxLat - minLat)) * height;
+            return { x, y };
+        }
+
+        function renderTrackList() {
+            const container = document.getElementById('trackList');
+            let html = '';
+            flightTracks.forEach(t => {
+                let state = interpolateTrack(t, currentMinutes);
+                if (!state) return;
+                let isSel = t.id === selectedTrackId ? 'selected' : '';
+                let colorBadge = t.type === 'fighter' ? 'var(--accent-green)' : 'var(--accent-red)';
+                html += `
+                    <div class="track-item ${isSel}" onclick="selectedTrackId = '${t.id}'; renderTrackList();">
+                        <span><strong>${t.callsign}</strong></span>
+                        <span style="color:${colorBadge}; font-weight:bold; font-size:0.7rem;">${t.type.toUpperCase()}</span>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        function updateSim(delta) {
+            document.getElementById('clockDisplay').innerText = formatTime(currentMinutes);
+            pulseTimer += delta * 3;
+
+            const banner = document.getElementById('statusBanner');
+            if (currentMinutes >= 564) {
+                banner.innerText = "NORAD POSTURE: BATTLE STAFF EMERGENCY / AIRSPACE SHUTDOWN";
+            } else if (currentMinutes >= 526) {
+                banner.innerText = "NORAD POSTURE: BATTLE STAFF ACTIVATED / SCRAMBLE AUTHORIZED";
+            } else {
+                banner.innerText = "NORAD POSTURE: NORMAL PEACETIME STANDBY";
+            }
+
+            let activeAudio = audioTranscripts.slice().reverse().find(a => currentMinutes >= a.time);
+            if (activeAudio) {
+                document.getElementById('transcriptBox').innerText = activeAudio.text;
+            }
+
+            let sel = flightTracks.find(t => t.id === selectedTrackId);
+            if (sel) {
+                let state = interpolateTrack(sel, currentMinutes);
+                if (state) {
+                    document.getElementById('insTitle').innerText = `${sel.callsign} — Inspector`;
+                    document.getElementById('insSub').innerText = sel.label;
+                    document.getElementById('insPhase').innerText = state.phase;
+                    document.getElementById('insAlt').innerText = Math.round(state.alt) + " FT";
+                    document.getElementById('insSpd').innerText = Math.round(state.spd) + " KTS";
+                    document.getElementById('insHdg').innerText = Math.round(state.hdg) + "°";
+                }
+            }
+
+            renderCanvas();
+        }
+
+        function drawAirlinerIcon(ctx, isSelected) {
+            ctx.save();
+            ctx.fillStyle = isSelected ? '#38bdf8' : '#e2e8f0';
+            ctx.beginPath(); ctx.ellipse(0, 0, 3, 14, 0, 0, Math.PI * 2); ctx.fill();
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.beginPath(); ctx.arc(0, -11, 2.5, 0, Math.PI); ctx.fill();
+
+            ctx.fillStyle = isSelected ? '#0284c7' : '#cbd5e1';
+            ctx.beginPath();
+            ctx.moveTo(0, -2); ctx.lineTo(16, 4); ctx.lineTo(14, 7); ctx.lineTo(0, 3); ctx.lineTo(-14, 7); ctx.lineTo(-16, 4);
+            ctx.closePath(); ctx.fill();
+
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(5, 1, 3, 5); ctx.fillRect(-8, 1, 3, 5);
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.beginPath(); ctx.moveTo(0, 11); ctx.lineTo(7, 15); ctx.lineTo(-7, 15); ctx.closePath(); ctx.fill();
+            ctx.restore();
+        }
+
+        // Smooth Organic Spline Curve Renderer for Natural Flight Paths
+        function drawSmoothSpline(ctx, points) {
+            if (points.length < 2) return;
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, points[0].y);
+
+            for (let i = 0; i < points.length - 1; i++) {
+                let p0 = i === 0 ? points[0] : points[i - 1];
+                let p1 = points[i];
+                let p2 = points[i + 1];
+                let p3 = i === points.length - 2 ? p2 : points[i + 2];
+
+                // Catmull-Rom to Cubic Bezier conversion for organic curves
+                let cp1x = p1.x + (p2.x - p0.x) / 6;
+                let cp1y = p1.y + (p2.y - p0.y) / 6;
+                let cp2x = p2.x - (p3.x - p1.x) / 6;
+                let cp2y = p2.y - (p3.y - p1.y) / 6;
+
+                ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+            }
+            ctx.stroke();
+        }
+
+        function renderCanvas() {
+            const canvas = document.getElementById('tacticalCanvas');
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Grid lines
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < canvas.width; x += 120) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+            }
+            for (let y = 0; y < canvas.height; y += 120) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+            }
+
+            // Draw Landmarks with Pulsing Target Rings
+            geoLandmarks.forEach(lm => {
+                let pt = projectCoords(lm.lat, lm.lon, canvas.width, canvas.height);
+                
+                if (lm.type === 'target') {
+                    let radius = 12 + Math.sin(pulseTimer) * 4;
+                    ctx.strokeStyle = 'rgba(239, 68, 68, 0.7)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(pt.x, pt.y, radius, 0, Math.PI*2); ctx.stroke();
+                }
+
+                ctx.fillStyle = lm.type === 'target' ? '#ef4444' : (lm.type === 'military' ? '#10b981' : '#64748b');
+                ctx.beginPath(); ctx.arc(pt.x, pt.y, lm.type === 'target' ? 6 : 4, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#cbd5e1'; ctx.font = '11px monospace';
+                ctx.fillText(lm.name, pt.x + 8, pt.y + 4);
+            });
+
+            let activeLabels = [];
+
+            flightTracks.forEach(t => {
+                let state = interpolateTrack(t, currentMinutes);
+                if (!state) return;
+
+                let isFighter = t.type === 'fighter';
+                let isPrimaryOnly = state.squawk === "OFF" || currentMinutes >= t.transponderOff;
+
+                ctx.strokeStyle = isFighter ? 'rgba(16, 185, 129, 0.6)' : (t.id === selectedTrackId ? 'rgba(56, 189, 248, 0.9)' : 'rgba(239, 68, 68, 0.4)');
+                ctx.lineWidth = t.id === selectedTrackId ? 2.5 : 1.5;
+
+                // Gather past waypoint coordinates for smooth spline path
+                let pathPoints = [];
+                t.route.forEach(wp => {
+                    if (wp[0] <= currentMinutes) {
+                        pathPoints.push(projectCoords(wp[1], wp[2], canvas.width, canvas.height));
+                    }
+                });
+                let curPt = projectCoords(state.lat, state.lon, canvas.width, canvas.height);
+                pathPoints.push(curPt);
+
+                // Draw organic curved flight path
+                drawSmoothSpline(ctx, pathPoints);
+
+                // Draw Plane Icon
+                ctx.save();
+                ctx.translate(curPt.x, curPt.y);
+                ctx.rotate((state.hdg * Math.PI) / 180);
+
+                if (isPrimaryOnly) {
+                    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI*2); ctx.stroke();
+                } else {
+                    drawAirlinerIcon(ctx, t.id === selectedTrackId);
+                }
+                ctx.restore();
+
+                let labelX = curPt.x + 16;
+                let labelY = curPt.y + 4;
+                
+                activeLabels.forEach(l => {
+                    if (Math.abs(l.x - labelX) < 90 && Math.abs(l.y - labelY) < 18) {
+                        labelY += 16;
+                    }
+                });
+                activeLabels.push({ x: labelX, y: labelY });
+
+                ctx.fillStyle = '#f8fafc'; 
+                ctx.font = '11px monospace';
+                let tagText = isPrimaryOnly ? `${t.callsign} [PSR]` : `${t.callsign} [${Math.round(state.alt)}ft]`;
+                ctx.fillText(tagText, labelX, labelY);
+            });
+        }
+    </script>
+</body>
+</html>
